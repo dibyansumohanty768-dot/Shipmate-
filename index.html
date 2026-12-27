@@ -6,8 +6,18 @@
 <script>
   window.OneSignalDeferred = window.OneSignalDeferred || [];
   OneSignalDeferred.push(async function(OneSignal) {
-    await OneSignal.init({ appId: "426430d9-bcf7-4dd5-a82c-51cfd5d28d9d" });
-  });
+    await OneSignal.init({
+  appId: "426430d9-bcf7-4dd5-a82c-51cfd5d28d9d",
+  promptOptions: { slidedown: { prompts: [{
+    type: "push",
+    autoPrompt: false,
+    text: {
+      actionMessage: "Get an alert when a new order comes near you.",
+      acceptButton: "Turn on",
+      cancelButton: "Not now"
+    }
+  }] } }
+});
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 <title>Shipmate</title>
@@ -1349,7 +1359,11 @@ async function showPartnerDashboard(){
   const partnerPhone = String(partnerData.phone);
 window.OneSignalDeferred.push(async function(OneSignal) {
   await OneSignal.login(partnerPhone);
-  await OneSignal.Slidedown.promptPush();
+  if (OneSignal.Notifications.permission) {
+  await OneSignal.User.PushSubscription.optIn();
+} else {
+  await OneSignal.Slidedown.promptPush({ force: true });
+}
 });
   $("partnerRegWrap").style.display="none";
   $("partnerDashWrap").style.display="block";
