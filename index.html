@@ -423,7 +423,6 @@ body{background:#F4F5F7;color:#111;font-family:'Plus Jakarta Sans',sans-serif;-w
   <div class="track-hero">
     <div class="track-glow"></div>
     <h2>Track Your <span>Order</span></h2>
-    <p>Enter your Tracking ID to see your delivery status in real time.</p>
   </div>
   <div class="track-input-wrap">
     <label class="flabel">Enter your Tracking ID</label>
@@ -1188,10 +1187,12 @@ async function trackOrder(){
         receiver:      r.receiver,
         weight:        r.weight||"",
         notes:         r.notes||"",
+        fare:          r.fare,
+        distance_km:   r.distance_km,
         date:          r.preferred_date||r.created_at?.slice(0,10)||"",
         timeline:[
           {done:true, label:"Order Placed",      time: r.created_at ? new Date(r.created_at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}):""},
-          {done:r.status!=="pending",            label:"Picked Up",         time:""},
+          {done:["transit","out_for_delivery","delivered"].includes(r.status), label:"Picked Up", time:""},
           {done:r.status==="transit"||r.status==="delivered", label:"In Transit",time:""},
           {done:r.status==="out_for_delivery"||r.status==="delivered", label:"Out for Delivery",time:""},
           {done:r.status==="delivered",          label:"Delivered",         time:""},
@@ -1241,11 +1242,8 @@ async function trackOrder(){
     <div style="font-size:13px;color:#6B7280;margin-bottom:18px;">${order.vehicle} &nbsp;·&nbsp; Booked ${order.date||"today"}</div>
     ${order.fare?`<div style="background:linear-gradient(135deg,#EFF6FF,#DBEAFE);border:1.5px solid #BFDBFE;border-radius:12px;padding:12px 16px;margin-bottom:12px;"><div style="font-size:11px;color:#6B7280;">Fare</div><div style="font-size:20px;font-weight:800;color:#2563EB;">₹${parseInt(order.fare).toLocaleString("en-IN")}</div>${order.distance_km?`<div style="font-size:11px;color:#6B7280;">${order.distance_km} km</div>`:""}</div>`:""}
     <div class="track-info-grid">
-      <div class="tinfo-card"><div class="tinfo-label">📦 Pickup</div><div class="tinfo-val">${pickupShow}</div></div>
       <div class="tinfo-card"><div class="tinfo-label">🏠 Delivery</div><div class="tinfo-val">${deliveryShow}</div></div>
-      <div class="tinfo-card"><div class="tinfo-label">👤 Sender</div><div class="tinfo-val">${order.sender||"—"}</div></div>
       <div class="tinfo-card"><div class="tinfo-label">👤 Receiver</div><div class="tinfo-val">${order.receiver||"—"}</div></div>
-      ${order.weight?`<div class="tinfo-card"><div class="tinfo-label">⚖️ Weight</div><div class="tinfo-val">${order.weight}</div></div>`:""}
       ${order.notes?`<div class="tinfo-card"><div class="tinfo-label">📝 Notes</div><div class="tinfo-val">${order.notes}</div></div>`:""}
     </div>
     <div class="track-timeline">
@@ -1556,6 +1554,12 @@ async function fetchAndShowOrders(list){
       partner_phone: partnerData.phone,
       partner_name: partnerData.name
     });
+    const win=await sbFetch("/rest/v1/orders?tracking_id=eq."+orderId+"&select=partner_phone");
+    if(!win.length||String(win[0].partner_phone)!==String(partnerData.phone)){
+      alert("Sorry, another partner already accepted this order.");
+      loadNearbyOrders();
+      return;
+    }
   }catch(e){
     alert("Failed to accept order. Try again.");
     return;
@@ -2461,6 +2465,162 @@ function showOrderDetails(trackingId){
     });
   } catch(e) { console.error("Notify failed:", e); }
 }
+</script>
+<style>#trackNotFound.hidden,#trackMapWrap.hidden{display:none;}</style>
+<script>
+(function(){
+  var pick=null, open=false;
+  var bar=document.createElement('div'), okCard=document.createElement('div'), trCard=document.createElement('div');
+  $('vgridLabel').before(bar);
+  $('successMap').after(okCard);
+  $('trackMapWrap').after(trCard);
+
+  function esc(s){ return String(s||'').replace(/[&<>"']/g,function(c){return '&#'+c.charCodeAt(0)+';';}); }
+  function key(v){ return String(v||'').replace(/[^a-z ]/gi,'').trim().toLowerCase().replace(/ /g,'_'); }
+  async function get(path){ try{ return await sbFetch('/rest/v1/'+path); }catch(e){ return []; } }
+
+  async function myOrders(){
+    if(!userPhone) return [];
+    var since=new Date(Date.now()-24*60*60*1000).toISOString();
+    return get('orders?user_phone=eq.'+encodeURIComponent(userPhone)+'&status=in.(pending,accepted,transit,out_for_delivery)&created_at=gte.'+since+'&select=tracking_id,vehicle&order=created_at.desc');
+  }
+
+  var page=document.createElement('div');
+  page.className='page hidden';
+  page.id='page-bookings';
+  $('page-book').after(page);
+  document.querySelector('.toolbar').addEventListener('click',function(){ page.classList.add('hidden'); });
+
+  function button(box,cls,text,go){
+    var b=document.createElement('button');
+    b.className=cls;
+    b.style.marginBottom='10px';
+    b.textContent=text;
+    b.onclick=go;
+    box.appendChild(b);
+  }
+
+  async function drawBar(){
+    var a=await myOrders();
+    bar.innerHTML='';
+    page.innerHTML='';
+    button(page,'btn-ghost','← Back',function(){ $('tb-book').click(); });
+    page.insertAdjacentHTML('beforeend','<div class="slabel" style="margin-top:12px;">My bookings ('+a.length+')</div>');
+    a.forEach(function(o){
+      button(page,'btn-ghost',(o.vehicle||'')+'  '+o.tracking_id+'  •  Track →',function(){ pick=o.tracking_id; $('tb-track').click(); });
+    });
+    if(!a.length) return;
+    button(bar,'btn-black','📦 Bookings ('+a.length+') →',function(){
+      $('page-book').classList.add('hidden');
+      page.classList.remove('hidden');
+      window.scrollTo(0,0);
+    });
+  }
+
+  async function order(id){
+    return get('orders?tracking_id=eq.'+encodeURIComponent(id)+'&select=status,vehicle,pickup_addr,partner_name,partner_phone');
+  }
+
+  async function partner(box,id){
+    box.innerHTML='';
+    var o=(await order(id))[0];
+    if(!o) return;
+    if(['accepted','transit','out_for_delivery'].indexOf(o.status)>=0){
+      if(!o.partner_phone) return;
+      box.innerHTML='<div style="background:#000;border-radius:20px;padding:28px 20px;margin-top:16px;text-align:center;color:#fff;box-shadow:0 10px 30px rgba(0,0,0,0.18);">'
+        +'<div style="font-size:11px;font-weight:700;letter-spacing:2px;color:#9CA3AF;margin-bottom:16px;">YOUR DELIVERY PARTNER</div>'
+        +'<div style="width:84px;height:84px;border-radius:50%;background:#2563EB;display:flex;align-items:center;justify-content:center;font-size:36px;font-weight:800;margin:0 auto 14px;">'+esc(String(o.partner_name||'P').charAt(0).toUpperCase())+'</div>'
+        +'<div style="font-size:24px;font-weight:800;">'+esc(o.partner_name)+'</div>'
+        +'<div style="font-size:16px;color:#9CA3AF;letter-spacing:1px;margin:6px 0 20px;">'+esc(o.partner_phone)+'</div>'
+        +'<a href="tel:'+String(o.partner_phone).replace(/[^0-9+]/g,'')+'" style="display:block;background:#16A34A;color:#fff;padding:16px;border-radius:14px;font-size:17px;font-weight:800;text-decoration:none;">📞 Call Partner</a>'
+        +'</div>';
+      return;
+    }
+    if(o.status!=='pending') return;
+    var k=key(o.vehicle);
+    var all=await get('partners?status=eq.active&select=name,phone,address,vehicle');
+    var extra=await get('partner_vehicles?select=partner_phone,vehicle,status');
+    var fit=all.filter(function(p){
+      if(!p.phone || String(p.phone)===String(userPhone)) return false;
+      var mine=extra.filter(function(x){ return String(x.partner_phone)===String(p.phone); });
+      if(!mine.length) return p.vehicle===k;
+      return mine.some(function(x){ return x.vehicle===k && x.status==='active'; });
+    });
+    var pin=extractPin(o.pickup_addr||'');
+    var near=fit.filter(function(p){ return pin && extractPin(p.address||'')===pin; });
+    function mix(x){ for(var i=x.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)), t=x[i]; x[i]=x[j]; x[j]=t; } return x; }
+    var far=fit.filter(function(p){ return near.indexOf(p)<0; });
+    var list=mix(near).concat(mix(far)).slice(0,3);
+    if(!list.length) return;
+    box.innerHTML='<div class="slabel" style="margin-top:14px;text-align:left;">Suggested '+esc(k.replace('_',' '))+' partners</div>'
+      +list.map(function(p){
+        return '<div class="form-section" style="margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;text-align:left;padding:14px;"><b>'+esc(p.name)+'</b>'
+          +'<button data-tel="'+String(p.phone).replace(/[^0-9+]/g,'')+'" style="background:#16A34A;color:#fff;padding:10px 18px;border:none;border-radius:10px;font-weight:700;">📞 Call</button></div>';
+      }).join('');
+    box.querySelectorAll('button[data-tel]').forEach(function(b){
+      b.onclick=async function(){
+        var now=(await order(id))[0];
+        if(!now){ alert('Could not check this booking. Try again.'); return; }
+        if(now.status!=='pending'){
+          alert('This booking is already accepted by another partner.');
+          if(box===trCard) trackOrder(); else partner(box,id);
+          return;
+        }
+        location.href='tel:'+b.dataset.tel;
+      };
+    });
+  }
+
+  $('tb-track').style.display='none';
+  var back=document.createElement('button');
+  back.className='btn-ghost';
+  back.style.cssText='width:auto;margin:0 0 12px;padding:10px 18px;';
+  back.textContent='← Back';
+  back.onclick=function(){
+    $('tb-book').click();
+    $('page-book').classList.add('hidden');
+    page.classList.remove('hidden');
+    window.scrollTo(0,0);
+  };
+  $('page-track').prepend(back);
+
+  var grid=buildVehicleGrid; buildVehicleGrid=function(){ grid(); drawBar(); };
+  var again=resetBooking; resetBooking=function(){ again(); drawBar(); };
+
+  var book=confirmBooking;
+  confirmBooking=async function(){
+    var v=activeVehicle?activeVehicle.name:'';
+    var pu=bookingMyRole==='pickup'?userAddr:bookingOther;
+    await book();
+    if(!$('bookSuccess').classList.contains('hidden')){ drawBar(); partner(okCard,$('trackId').textContent); }
+  };
+
+  var track=trackOrder;
+  trackOrder=async function(){
+    trCard.innerHTML='';
+    var id=$('trackInput').value.trim().toUpperCase();
+    await track();
+    partner(trCard,id);
+  };
+
+  var show=showTab;
+  showTab=async function(tab,btn){
+    show(tab,btn);
+    if(tab==='book') drawBar();
+    if(tab!=='track') return;
+    var id=pick; pick=null;
+    if(!id){ var a=await myOrders(); id=a.length?a[0].tracking_id:null; }
+    document.querySelector('.track-input-wrap').style.display=id?'none':'block';
+    $('trackResult').classList.add('hidden');
+    $('trackMapWrap').classList.add('hidden');
+    $('trackNotFound').classList.add('hidden');
+    trCard.innerHTML='';
+    if(mapInstances.trackMap){ mapInstances.trackMap.remove(); delete mapInstances.trackMap; }
+    $('trackMap').style.display='none';
+    $('trackMapBtn').textContent='🗺️ Show Route Map';
+    if(id){ $('trackInput').value=id; trackOrder(); }
+  };
+})();
 </script>
 </body>
 </html>
