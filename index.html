@@ -1400,9 +1400,39 @@ window.OneSignalDeferred.push(async function(OneSignal) {
   loadNearbyOrders();
 }
 
-function updateDashStats(){
-  if($("dashEarnings")) $("dashEarnings").textContent="₹"+(partnerData.earnings||0).toLocaleString("en-IN");
-  if($("dashDeliveries")) $("dashDeliveries").textContent=partnerData.deliveries||0;
+var statPeriod="day";
+function showStats(money,count){
+  $("dashEarnings").textContent=typeof money==="number"?"₹"+money.toLocaleString("en-IN"):money;
+  $("dashDeliveries").textContent=count;
+}
+async function updateDashStats(){
+  if(!partnerData) return;
+  let bar=$("statBar");
+  if(!bar){
+    bar=document.createElement("div");
+    bar.id="statBar";
+    bar.style.cssText="display:flex;gap:6px;margin-top:14px;";
+    [["day","Today"],["month","Month"],["year","Year"],["life","Lifetime"]].forEach(function(x){
+      const b=document.createElement("button");
+      b.textContent=x[1];
+      b.dataset.p=x[0];
+      b.onclick=function(){ statPeriod=x[0]; updateDashStats(); };
+      bar.appendChild(b);
+    });
+    $("dashEarnings").parentNode.parentNode.before(bar);
+  }
+  bar.querySelectorAll("button").forEach(function(b){
+    b.style.cssText="flex:1;padding:8px 2px;border:none;border-radius:8px;font-family:inherit;font-size:12px;font-weight:700;color:#fff;background:"+(b.dataset.p===statPeriod?"#2563EB":"#222")+";";
+  });
+  const p=statPeriod;
+  const n=new Date();
+  const from=p==="life"?new Date(0):new Date(n.getFullYear(), p==="year"?0:n.getMonth(), p==="day"?n.getDate():1);
+  showStats("…","…");
+  try{
+    const rows=await sbFetch("/rest/v1/orders?partner_phone=eq."+encodeURIComponent(partnerData.phone)+"&status=eq.delivered&created_at=gte."+from.toISOString()+"&select=fare");
+    if(p!==statPeriod) return;
+    showStats(rows.reduce(function(s,r){ return s+Math.round((r.fare||0)*0.75); },0), rows.length);
+  }catch(e){ if(p===statPeriod) showStats("—","—"); }
 }
 
   async function loadNearbyOrders(){
