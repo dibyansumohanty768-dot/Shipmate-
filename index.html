@@ -1412,7 +1412,7 @@ async function updateDashStats(){
     bar=document.createElement("div");
     bar.id="statBar";
     bar.style.cssText="display:flex;gap:6px;margin-top:14px;";
-    [["day","Today"],["month","Month"],["year","Year"],["life","Lifetime"]].forEach(function(x){
+    [["day","Today"],["month","Month"],["year","Year"]].forEach(function(x){
       const b=document.createElement("button");
       b.textContent=x[1];
       b.dataset.p=x[0];
@@ -2601,6 +2601,27 @@ function showOrderDetails(trackingId){
     });
   }
 
+  var seen='';
+  setInterval(async function(){
+    var suc=$('bookSuccess');
+    if(suc.classList.contains('hidden') || $('page-book').classList.contains('hidden')) return;
+    var id=$('trackId').textContent;
+    var o=(await order(id))[0];
+    if(!o || seen===id+o.status) return;
+    var t={
+      pending:['🕐','Looking for a Partner','We are searching for a delivery partner.'],
+      accepted:['✅','Partner Found!','Your booking is accepted. Call your partner below.'],
+      transit:['🚚','On the Way!','Your shipment is on the way.'],
+      out_for_delivery:['📦','Out for Delivery','Your shipment is almost there.'],
+      delivered:['🏠','Delivered!','Your shipment has arrived.']
+    }[o.status];
+    if(!t) return;
+    seen=id+o.status;
+    suc.querySelector('.s-circle').textContent=t[0];
+    suc.querySelector('h2').textContent=t[1];
+    $('successMsg').textContent=t[2];
+    if(o.status!=='pending'){ partner(okCard,id); drawBar(); }
+  },5000);
   $('tb-track').style.display='none';
   var back=document.createElement('button');
   back.className='btn-ghost';
