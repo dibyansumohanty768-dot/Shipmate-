@@ -897,8 +897,8 @@ function buildVehicleGrid(){
 // ── BOOKING SHEET ─────────────────────────────────────────────────
 function openBooking(vid){
   activeVehicle=vehicles.find(v=>v.id===vid);
-  bookingMyRole=null; bookingOther=""; bookingDetails={};
-  renderSheet(1);
+  bookingMyRole="pickup"; bookingOther=""; bookingDetails={};
+  renderSheet(2);
   $("bookingOverlay").classList.remove("hidden");
 }
 function closeBooking(){$("bookingOverlay").classList.add("hidden"); activeVehicle=null;}
@@ -962,7 +962,7 @@ function renderSheet(step){
         <input class="finput" id="otherPhone" placeholder="10-digit mobile number" maxlength="10" oninput="this.value=this.value.replace(/\D/g,'').slice(0,10)" type="tel"/>
       </div>
       <button class="btn-blue" onclick="confirmAddr()" style="margin-top:4px">Next →</button>
-      <button class="btn-link" onclick="renderSheet(1)">← Go back</button>`;
+      <button class="btn-link" onclick="closeBooking()">← Change vehicle</button>`;
   }
 
 
@@ -2512,7 +2512,7 @@ function showOrderDetails(trackingId){
   async function myOrders(){
     if(!userPhone) return [];
     var since=new Date(Date.now()-24*60*60*1000).toISOString();
-    return get('orders?user_phone=eq.'+encodeURIComponent(userPhone)+'&status=in.(pending,accepted,transit,out_for_delivery)&created_at=gte.'+since+'&select=tracking_id,vehicle&order=created_at.desc');
+    return get('orders?user_phone=eq.'+encodeURIComponent(userPhone)+'&status=in.(pending,accepted,transit,out_for_delivery)&created_at=gte.'+since+'&select=tracking_id,vehicle,status&order=created_at.desc');
   }
 
   var page=document.createElement('div');
@@ -2537,10 +2537,25 @@ function showOrderDetails(trackingId){
     button(page,'btn-ghost','← Back',function(){ $('tb-book').click(); });
     page.insertAdjacentHTML('beforeend','<div class="slabel" style="margin-top:12px;">My bookings ('+a.length+')</div>');
     a.forEach(function(o){
-      button(page,'btn-ghost',(o.vehicle||'')+'  '+o.tracking_id+'  •  Track →',function(){ pick=o.tracking_id; $('tb-track').click(); });
+      var s={
+        pending:['🔍 Finding partner','#FEF3C7','#92400E'],
+        accepted:['✅ Partner accepted','#DBEAFE','#1E40AF'],
+        transit:['🚚 On the way','#EDE9FE','#5B21B6'],
+        out_for_delivery:['📦 Out for delivery','#D1FAE5','#065F46']
+      }[o.status]||['Booked','#F3F4F6','#374151'];
+      var c=document.createElement('button');
+      c.style.cssText='display:block;width:100%;text-align:left;background:#fff;border:1.5px solid #E5E7EB;border-radius:18px;padding:22px 18px;margin-bottom:14px;font-family:inherit;color:#111;box-shadow:0 4px 14px rgba(0,0,0,0.06);';
+      c.innerHTML='<div style="font-size:20px;font-weight:800;">'+esc(o.vehicle)+'</div>'
+        +'<div style="font-size:13px;color:#6B7280;letter-spacing:1px;margin:6px 0 16px;">'+esc(o.tracking_id)+'</div>'
+        +'<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">'
+        +'<span style="background:'+s[1]+';color:'+s[2]+';padding:8px 12px;border-radius:10px;font-size:13px;font-weight:700;">'+s[0]+'</span>'
+        +'<span style="color:#2563EB;font-size:14px;font-weight:800;">Track →</span></div>';
+      c.onclick=function(){ pick=o.tracking_id; $('tb-track').click(); };
+      page.appendChild(c);
     });
     if(!a.length) return;
     button(bar,'btn-black','📦 Bookings ('+a.length+') →',function(){
+      drawBar();
       $('page-book').classList.add('hidden');
       page.classList.remove('hidden');
       window.scrollTo(0,0);
@@ -2643,7 +2658,10 @@ function showOrderDetails(trackingId){
     var v=activeVehicle?activeVehicle.name:'';
     var pu=bookingMyRole==='pickup'?userAddr:bookingOther;
     await book();
-    if(!$('bookSuccess').classList.contains('hidden')){ drawBar(); partner(okCard,$('trackId').textContent); }
+    if(!$('bookSuccess').classList.contains('hidden')){
+      await Promise.all([drawBar(), partner(okCard,$('trackId').textContent)]);
+      if(okCard.innerHTML) okCard.scrollIntoView({behavior:'smooth',block:'center'});
+    }
   };
 
   var track=trackOrder;
